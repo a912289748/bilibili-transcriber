@@ -109,9 +109,21 @@ try {
         $job = Get-Content -LiteralPath (Join-Path $JobFolder 'input.json') -Encoding UTF8 -Raw | ConvertFrom-Json
         Set-Status '正在获取 B 站视频音频…'
         $sourceTemplate = Join-Path $JobFolder 'source.%(ext)s'
-        $null = Invoke-Native $downloader @('--ignore-config', '--no-playlist', '--playlist-items', '1',
-            '--socket-timeout', '25', '--http-chunk-size', '1M', '--no-progress',
-            '-f', 'bestaudio/best', '-o', $sourceTemplate, '--', $job.url)
+        $downloadArgs = @('--ignore-config', '--no-playlist', '--playlist-items', '1',
+            '--socket-timeout', '15', '--retries', '3', '--no-progress',
+            '-f', 'bestaudio/best', '-o', $sourceTemplate)
+        try {
+            $null = Invoke-Native $downloader ($downloadArgs + @('--http-chunk-size', '1M', '--', $job.url))
+        } catch {
+            if ($_.Exception.Message -notmatch 'HTTP Error (5\d\d|429)|UNEXPECTED_EOF|timed?\s*out|connection (reset|aborted|refused)') { throw }
+            Set-Status '音频下载连接中断，正在尝试用更小的数据段续传…'
+            Start-Sleep -Seconds 2
+            try {
+                $null = Invoke-Native $downloader ($downloadArgs + @('--http-chunk-size', '256K', '--', $job.url))
+            } catch {
+                throw "B 站音频下载重试失败。请确认浏览器能播放该视频，再点击开始转写重试。$($_.Exception.Message)"
+            }
+        }
         $source = @(Get-ChildItem -LiteralPath $JobFolder -Filter 'source.*' -File)
         if ($source.Count -ne 1) { throw '未能获取单个可用的音频文件。' }
 
