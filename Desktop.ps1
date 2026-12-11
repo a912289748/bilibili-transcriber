@@ -47,18 +47,28 @@ $null = Add-Control Label '视频链接' 26 109 90 23
 $link = Add-Control TextBox '' 26 134 688 32
 $link.Anchor = 'Top, Left, Right'
 $link.AccessibleName = '视频链接'
-$language = Add-Control ComboBox '' 26 176 150 32
+$language = Add-Control ComboBox '' 26 176 105 32
 $language.DropDownStyle = 'DropDownList'
 $language.AccessibleName = '视频语言'
 $language.Items.AddRange(@('自动识别', '中文', '英语', '日语'))
 $language.SelectedIndex = 0
-$start = Add-Control Button '开始转写' 190 173 124 34
+$modelOptions = @(
+    @{ Id = 'base'; Label = 'Base · 快速' }
+    @{ Id = 'small'; Label = 'Small · 均衡' }
+    @{ Id = 'large-v3-turbo'; Label = 'Large V3 Turbo · 精细' }
+)
+$model = Add-Control ComboBox '' 142 176 185 32
+$model.DropDownStyle = 'DropDownList'
+$model.AccessibleName = '识别模型'
+$model.Items.AddRange([object[]]@($modelOptions | ForEach-Object { $_.Label }))
+$model.SelectedIndex = 0
+$start = Add-Control Button '开始转写' 339 173 100 34
 $start.FlatStyle = 'Flat'
 $start.FlatAppearance.BorderSize = 0
 $start.BackColor = [Drawing.Color]::FromArgb(0, 107, 153)
 $start.ForeColor = [Drawing.Color]::White
 $form.AcceptButton = $start
-$openFile = Add-Control Button '转写本地文件' 328 173 145 34
+$openFile = Add-Control Button '转写本地文件' 451 173 135 34
 $status = Add-Control Label '首次启动转写时会下载模型和所需组件。' 26 221 688 46
 $status.Anchor = 'Top, Left, Right'
 $output = Add-Control TextBox '' 26 274 688 193
@@ -92,7 +102,7 @@ function Clear-Job {
 function Start-Transcription([string]$LocalFile) {
     try {
         $code = @('auto', 'zh', 'en', 'ja')[$language.SelectedIndex]
-        $inputData = @{ language = $code }
+        $inputData = @{ language = $code; model = $modelOptions[$model.SelectedIndex].Id }
         if ($LocalFile) {
             $inputData.file = $LocalFile
         } else {
@@ -103,7 +113,7 @@ function Start-Transcription([string]$LocalFile) {
         New-Item -ItemType Directory -Path $state.JobFolder | Out-Null
         $inputJson = ConvertTo-Json $inputData -Compress
         [IO.File]::WriteAllText((Join-Path $state.JobFolder 'input.json'), $inputJson)
-        foreach ($control in @($start, $openFile, $link, $language, $copy, $txt, $srt)) { $control.Enabled = $false }
+        foreach ($control in @($start, $openFile, $link, $language, $model, $copy, $txt, $srt)) { $control.Enabled = $false }
         $output.Clear()
         $status.Text = '正在准备转写…'
         $scriptPath = Join-Path $PSScriptRoot 'Worker.ps1'
@@ -114,7 +124,7 @@ function Start-Transcription([string]$LocalFile) {
         $timer.Start()
     } catch {
         $status.Text = $_.Exception.Message
-        foreach ($control in @($start, $openFile, $link, $language)) { $control.Enabled = $true }
+        foreach ($control in @($start, $openFile, $link, $language, $model)) { $control.Enabled = $true }
     }
 }
 
@@ -146,7 +156,7 @@ $timer.Add_Tick({
     }
     if (!$state.Process.HasExited) { return }
     $timer.Stop()
-    foreach ($control in @($start, $openFile, $link, $language)) { $control.Enabled = $true }
+    foreach ($control in @($start, $openFile, $link, $language, $model)) { $control.Enabled = $true }
     if ($state.Process.ExitCode -ne 0) {
         if (!(Test-Path -LiteralPath $statusFile)) { $status.Text = '转写组件启动失败。' }
         return

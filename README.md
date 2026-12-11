@@ -5,12 +5,20 @@ Windows 桌面工具。粘贴 Bilibili 公开视频链接，点击「开始转�
 ## 下载和使用
 
 1. 在 [GitHub Releases](https://github.com/a912289748/bilibili-transcriber/releases/latest) 下载 `Bilibili-Transcriber-Windows-x64.zip`，解压到可写目录。
-2. 双击 `Start.cmd`，粘贴链接后点击「开始转写」。
+2. 双击 `Start.cmd`，粘贴链接，选择语言和识别模型，再点击「开始转写」。
 3. 等待识别完成，复制文字或保存文件。
 
 适用于带 Vulkan 显卡驱动的 64 位 Windows 10/11。支持常规 BV、av、b23.tv 分享链接和链接指定的分 P。
 
-首次转写会自动下载组件和约 148 MB 的 Whisper base 多语言模型，保存在同目录的 `.runtime`。如果电脑上已安装 FFmpeg，工具会直接使用。获取视频音频和下载组件需要联网，语音识别由本机显卡运行，无需 API 密钥。工具会检查 Whisper 是否启用了 Vulkan 显卡后端。
+首次使用某个模型时，软件会自动下载并校验模型，保存在同目录的 `.runtime`。再次选择已下载的模型可直接使用。
+
+| 模型 | 下载大小 | 适用场景 |
+| --- | ---: | --- |
+| Base · 快速 | 148 MB | 快速生成初稿 |
+| Small · 均衡 | 190 MB | 日常转写 |
+| Large V3 Turbo · 精细 | 574 MB | 重转错字较多的片段，或处理口音和夹杂外语的音频 |
+
+如果电脑上已安装 FFmpeg，工具会直接使用。获取视频音频和下载组件需要联网，语音识别由本机显卡运行，无需 API 密钥。工具会检查 Whisper 是否启用了 Vulkan 显卡后端。
 
 如果获取音频失败，请确认视频无需登录即可播放。若 B 站改动影响解析，可更新 `.runtime` 中的 `yt-dlp.exe`，下次转写也可重新下载组件。
 

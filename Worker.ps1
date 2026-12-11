@@ -38,7 +38,7 @@ function Find-Whisper {
     if (Test-Path -LiteralPath $path) { return $path }
 }
 
-function Invoke-Whisper($Engine, $Audio, $Language, $Result) {
+function Invoke-Whisper($Engine, $ModelFile, $Audio, $Language, $Result) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     try {
         $listener.Start()
@@ -50,7 +50,7 @@ function Invoke-Whisper($Engine, $Audio, $Language, $Result) {
     $stderr = Join-Path $JobFolder 'whisper.log'
     $server = Start-Process -FilePath $Engine -WorkingDirectory $runtime -WindowStyle Hidden -PassThru `
         -RedirectStandardError $stderr -RedirectStandardOutput (Join-Path $JobFolder 'whisper.stdout') `
-        -ArgumentList @('-m', 'ggml-base.bin', '--host', '127.0.0.1', '--port', $port, '--inference-path', $route, '-nfa')
+        -ArgumentList @('-m', $ModelFile, '--host', '127.0.0.1', '--port', $port, '--inference-path', $route, '-nfa')
     try {
         $ready = $false
         for ($attempt = 0; $attempt -lt 160; $attempt++) {
@@ -169,12 +169,21 @@ try {
         $engine = Find-Whisper
     }
     if (!$engine) { throw '未找到 Whisper Vulkan 引擎。' }
-    $model = Join-Path $runtime 'ggml-base.bin'
-    Get-Download 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin' $model '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe'
-    Set-Status '正在使用本机显卡识别语音…'
+    $modelId = if ($TestAudio -or !$job.model) { 'base' } else { [string]$job.model }
+    $models = @{
+        'base' = @{ File = 'ggml-base.bin'; Hash = '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe' }
+        'small' = @{ File = 'ggml-small-q5_1.bin'; Hash = 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb' }
+        'large-v3-turbo' = @{ File = 'ggml-large-v3-turbo-q5_0.bin'; Hash = '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2' }
+    }
+    if (!$models.ContainsKey($modelId)) { throw '无法识别所选模型，请在窗口中重新选择。' }
+    $model = $models[$modelId]
+    $modelPath = Join-Path $runtime $model.File
+    if (!(Test-Path -LiteralPath $modelPath)) { Set-Status "首次使用，正在下载 $modelId 模型…" }
+    Get-Download "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$($model.File)" $modelPath $model.Hash
+    Set-Status "正在使用本机显卡和 $modelId 模型识别语音…"
     $result = Join-Path $JobFolder 'transcript'
     $language = if ($TestAudio) { 'en' } else { $job.language }
-    Invoke-Whisper $engine $audio $language $result
+    Invoke-Whisper $engine $model.File $audio $language $result
     if (!(Test-Path -LiteralPath "$result.txt") -or !(Test-Path -LiteralPath "$result.srt")) {
         throw '转写引擎未生成文件。'
     }
