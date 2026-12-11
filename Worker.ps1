@@ -23,9 +23,33 @@ function Invoke-Native([string]$Program, [string[]]$Arguments) {
     return ($output -join [Environment]::NewLine)
 }
 
-function Get-Download([string]$Url, [string]$Target, [string]$Sha256, [switch]$Resume) {
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $algorithm = [Security.Cryptography.SHA256]::Create()
+        try {
+            return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '')
+        } finally {
+            $algorithm.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+}
+
+function Get-Download([string]$Url, [string]$Target, [string]$Sha256, [switch]$Resume, [long]$ExpectedBytes) {
     if (Test-Path -LiteralPath $Target) { return }
     $partial = "$Target.partial"
+    if ($Resume -and $ExpectedBytes -gt 0 -and (Test-Path -LiteralPath $partial)) {
+        $partialBytes = (Get-Item -LiteralPath $partial).Length
+        if ($partialBytes -ge $ExpectedBytes) {
+            if ($partialBytes -eq $ExpectedBytes -and (Get-Sha256 $partial) -eq $Sha256) {
+                Move-Item -LiteralPath $partial -Destination $Target -Force
+                return
+            }
+            Remove-Item -LiteralPath $partial -Force
+        }
+    }
     $download = @('--fail', '--location', '--silent', '--show-error', '--connect-timeout', '20',
         '--output', $partial)
     if ($Resume) {
@@ -40,7 +64,7 @@ function Get-Download([string]$Url, [string]$Target, [string]$Sha256, [switch]$R
     } else {
         $null = Invoke-Native 'curl.exe' ($download + @('--retry', '2', $Url))
     }
-    if ($Sha256 -and (Get-FileHash -LiteralPath $partial).Hash -ne $Sha256) {
+    if ($Sha256 -and (Get-Sha256 $partial) -ne $Sha256) {
         if ($Resume) { Remove-Item -LiteralPath $partial -Force }
         throw "下载文件校验失败：$([IO.Path]::GetFileName($Target))。"
     }
@@ -185,15 +209,15 @@ try {
     if (!$engine) { throw '未找到 Whisper Vulkan 引擎。' }
     $modelId = if ($TestAudio -or !$job.model) { 'base' } else { [string]$job.model }
     $models = @{
-        'base' = @{ File = 'ggml-base.bin'; Hash = '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe' }
-        'small' = @{ File = 'ggml-small-q5_1.bin'; Hash = 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb' }
-        'large-v3-turbo' = @{ File = 'ggml-large-v3-turbo-q5_0.bin'; Hash = '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2' }
+        'base' = @{ File = 'ggml-base.bin'; Bytes = 147951465; Hash = '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe' }
+        'small' = @{ File = 'ggml-small-q5_1.bin'; Bytes = 190085487; Hash = 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb' }
+        'large-v3-turbo' = @{ File = 'ggml-large-v3-turbo-q5_0.bin'; Bytes = 574041195; Hash = '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2' }
     }
     if (!$models.ContainsKey($modelId)) { throw '无法识别所选模型，请在窗口中重新选择。' }
     $model = $models[$modelId]
     $modelPath = Join-Path $runtime $model.File
     if (!(Test-Path -LiteralPath $modelPath)) { Set-Status "首次使用，正在下载 $modelId 模型…" }
-    Get-Download "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$($model.File)?download=true" $modelPath $model.Hash -Resume
+    Get-Download "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$($model.File)?download=true" $modelPath $model.Hash -Resume -ExpectedBytes $model.Bytes
     Set-Status "正在使用本机显卡和 $modelId 模型识别语音…"
     $result = Join-Path $JobFolder 'transcript'
     $language = if ($TestAudio) { 'en' } else { $job.language }
