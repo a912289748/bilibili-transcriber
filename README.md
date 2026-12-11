@@ -14,4 +14,6 @@ Windows 桌面工具。粘贴 Bilibili 公开视频链接，点击「开始转�
 
 如果获取音频失败，请确认视频无需登录即可播放。若 B 站改动影响解析，可更新 `.runtime` 中的 `yt-dlp.exe`，下次转写也可重新下载组件。
 
+在已有音频或视频文件的情况下，可以点击「转写本地文件」，用同一套显卡引擎生成文字稿和字幕。
+
 使用 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、[FFmpeg](https://ffmpeg.org/)、[whisper.cpp](https://github.com/ggml-org/whisper.cpp) 和 [Windows Vulkan 构建](https://github.com/fahrim/whisper-vulkan-win)。

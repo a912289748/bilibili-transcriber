@@ -103,29 +103,43 @@ try {
     if ($TestAudio) {
         $audio = $TestAudio
     } else {
-        Set-Status '正在准备视频下载组件…'
-        $downloader = Join-Path $runtime 'yt-dlp.exe'
-        Get-Download 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' $downloader
         $job = Get-Content -LiteralPath (Join-Path $JobFolder 'input.json') -Encoding UTF8 -Raw | ConvertFrom-Json
-        Set-Status '正在获取 B 站视频音频…'
-        $sourceTemplate = Join-Path $JobFolder 'source.%(ext)s'
-        $downloadArgs = @('--ignore-config', '--no-playlist', '--playlist-items', '1',
-            '--socket-timeout', '15', '--retries', '3', '--no-progress',
-            '-f', 'bestaudio/best', '-o', $sourceTemplate)
-        try {
-            $null = Invoke-Native $downloader ($downloadArgs + @('--http-chunk-size', '1M', '--', $job.url))
-        } catch {
-            if ($_.Exception.Message -notmatch 'HTTP Error (5\d\d|429)|UNEXPECTED_EOF|timed?\s*out|connection (reset|aborted|refused)') { throw }
-            Set-Status '音频下载连接中断，正在尝试用更小的数据段续传…'
-            Start-Sleep -Seconds 2
+        if ($job.file) {
+            $sourcePath = (Get-Item -LiteralPath $job.file).FullName
+        } else {
+            Set-Status '正在准备视频下载组件…'
+            $downloader = Join-Path $runtime 'yt-dlp.exe'
+            Get-Download 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' $downloader
+            Set-Status '正在获取 B 站视频音频…'
+            $sourceTemplate = Join-Path $JobFolder 'source.%(ext)s'
+            $infoTemplate = Join-Path $JobFolder 'download.%(ext)s'
+            $downloadInfo = Join-Path $JobFolder 'download.info.json'
+            $downloadArgs = @('--ignore-config', '--no-playlist', '--playlist-items', '1',
+                '--socket-timeout', '15', '--retries', '3', '--no-progress',
+                '-f', 'bestaudio/best', '-o', $sourceTemplate)
+            $videoArgs = @('--write-info-json', '--no-write-playlist-metafiles',
+                '-o', "infojson:$infoTemplate", '--', $job.url)
             try {
-                $null = Invoke-Native $downloader ($downloadArgs + @('--http-chunk-size', '256K', '--', $job.url))
+                $null = Invoke-Native $downloader ($downloadArgs + @('--http-chunk-size', '1M') + $videoArgs)
             } catch {
-                throw "B 站音频下载重试失败。请确认浏览器能播放该视频，再点击开始转写重试。$($_.Exception.Message)"
+                if ($_.Exception.Message -notmatch 'HTTP Error (5\d\d|429)|UNEXPECTED_EOF|timed?\s*out|connection (reset|aborted|refused)') { throw }
+                Set-Status '音频下载连接中断，正在尝试用更小的数据段续传…'
+                try {
+                    $resumeArgs = $downloadArgs + @('--http-chunk-size', '256K')
+                    if (Test-Path -LiteralPath $downloadInfo) {
+                        $null = Invoke-Native $downloader ($resumeArgs + @('--load-info-json', $downloadInfo))
+                    } else {
+                        Start-Sleep -Seconds 2
+                        $null = Invoke-Native $downloader ($resumeArgs + $videoArgs)
+                    }
+                } catch {
+                    throw 'B 站连接中断，音频未下载完成。请确认浏览器能播放该视频，稍后重试。'
+                }
             }
+            $source = @(Get-ChildItem -LiteralPath $JobFolder -Filter 'source.*' -File)
+            if ($source.Count -ne 1) { throw '未能获取单个可用的音频文件。' }
+            $sourcePath = $source[0].FullName
         }
-        $source = @(Get-ChildItem -LiteralPath $JobFolder -Filter 'source.*' -File)
-        if ($source.Count -ne 1) { throw '未能获取单个可用的音频文件。' }
 
         Set-Status '正在准备音频转换…'
         $ffmpeg = (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue).Source
@@ -143,7 +157,7 @@ try {
         }
         if (!$ffmpeg) { throw '未找到 FFmpeg。' }
         $audio = Join-Path $JobFolder 'audio.wav'
-        $null = Invoke-Native $ffmpeg @('-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', $source[0].FullName, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', $audio)
+        $null = Invoke-Native $ffmpeg @('-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', $sourcePath, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', $audio)
     }
 
     Set-Status '正在准备 Vulkan 显卡引擎和 Whisper 模型…'

@@ -58,6 +58,7 @@ $start.FlatAppearance.BorderSize = 0
 $start.BackColor = [Drawing.Color]::FromArgb(0, 107, 153)
 $start.ForeColor = [Drawing.Color]::White
 $form.AcceptButton = $start
+$openFile = Add-Control Button '转写本地文件' 328 173 145 34
 $status = Add-Control Label '首次启动转写时会下载模型和所需组件。' 26 221 688 46
 $status.Anchor = 'Top, Left, Right'
 $output = Add-Control TextBox '' 26 274 688 193
@@ -88,16 +89,21 @@ function Clear-Job {
     }
 }
 
-$start.Add_Click({
+function Start-Transcription([string]$LocalFile) {
     try {
-        $validUrl = Convert-VideoLink $link.Text
+        $code = @('auto', 'zh', 'en', 'ja')[$language.SelectedIndex]
+        $inputData = @{ language = $code }
+        if ($LocalFile) {
+            $inputData.file = $LocalFile
+        } else {
+            $inputData.url = Convert-VideoLink $link.Text
+        }
         Clear-Job
         $state.JobFolder = Join-Path ([IO.Path]::GetTempPath()) ('BiliTranscript-' + [guid]::NewGuid())
         New-Item -ItemType Directory -Path $state.JobFolder | Out-Null
-        $code = @('auto', 'zh', 'en', 'ja')[$language.SelectedIndex]
-        $inputJson = ConvertTo-Json @{ url = $validUrl; language = $code } -Compress
+        $inputJson = ConvertTo-Json $inputData -Compress
         [IO.File]::WriteAllText((Join-Path $state.JobFolder 'input.json'), $inputJson)
-        foreach ($control in @($start, $link, $language, $copy, $txt, $srt)) { $control.Enabled = $false }
+        foreach ($control in @($start, $openFile, $link, $language, $copy, $txt, $srt)) { $control.Enabled = $false }
         $output.Clear()
         $status.Text = '正在准备转写…'
         $scriptPath = Join-Path $PSScriptRoot 'Worker.ps1'
@@ -108,18 +114,39 @@ $start.Add_Click({
         $timer.Start()
     } catch {
         $status.Text = $_.Exception.Message
-        foreach ($control in @($start, $link, $language)) { $control.Enabled = $true }
+        foreach ($control in @($start, $openFile, $link, $language)) { $control.Enabled = $true }
+    }
+}
+
+$start.Add_Click({ Start-Transcription })
+$openFile.Add_Click({
+    $dialog = New-Object Windows.Forms.OpenFileDialog
+    try {
+        $dialog.Filter = '音视频文件|*.mp4;*.mkv;*.webm;*.mov;*.mp3;*.wav;*.m4a;*.flac;*.aac;*.ogg|所有文件|*.*'
+        if ($dialog.ShowDialog($form) -eq 'OK') { Start-Transcription $dialog.FileName }
+    } finally {
+        $dialog.Dispose()
     }
 })
 
 $timer.Add_Tick({
     $statusFile = Join-Path $state.JobFolder 'status.txt'
     if (Test-Path -LiteralPath $statusFile) {
-        try { $status.Text = [IO.File]::ReadAllText($statusFile) } catch [IO.IOException] {}
+        try {
+            $message = [IO.File]::ReadAllText($statusFile)
+            if (!$state.Process.HasExited -and $message -match '正在获取 B 站视频音频|正在尝试用更小的数据段续传') {
+                $partial = Get-ChildItem -LiteralPath $state.JobFolder -Filter 'source.*.part' -File |
+                    Select-Object -First 1
+                if ($partial -and $partial.Length -gt 0) {
+                    $message += (' 已下载 {0:N1} MB' -f ($partial.Length / 1MB))
+                }
+            }
+            $status.Text = $message
+        } catch [IO.IOException] {}
     }
     if (!$state.Process.HasExited) { return }
     $timer.Stop()
-    foreach ($control in @($start, $link, $language)) { $control.Enabled = $true }
+    foreach ($control in @($start, $openFile, $link, $language)) { $control.Enabled = $true }
     if ($state.Process.ExitCode -ne 0) {
         if (!(Test-Path -LiteralPath $statusFile)) { $status.Text = '转写组件启动失败。' }
         return
