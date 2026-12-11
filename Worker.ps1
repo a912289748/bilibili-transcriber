@@ -16,7 +16,7 @@ function Invoke-Native([string]$Program, [string[]]$Arguments) {
     $exitCode = $LASTEXITCODE
     $output | Out-File -LiteralPath $log -Encoding utf8 -Append
     if ($exitCode -ne 0) {
-        $detail = ($output | Select-Object -Last 3) -join [Environment]::NewLine
+        $detail = ($output | ForEach-Object { [string]$_ } | Where-Object { $_.Trim() } | Select-Object -Last 1)
         $detail = $detail -replace '\x1b\[[0-9;]*[A-Za-z]', ''
         throw "组件运行失败：$([IO.Path]::GetFileName($Program))。$detail"
     }
@@ -109,7 +109,9 @@ try {
         $job = Get-Content -LiteralPath (Join-Path $JobFolder 'input.json') -Encoding UTF8 -Raw | ConvertFrom-Json
         Set-Status '正在获取 B 站视频音频…'
         $sourceTemplate = Join-Path $JobFolder 'source.%(ext)s'
-        $null = Invoke-Native $downloader @('--ignore-config', '--no-playlist', '--playlist-items', '1', '--socket-timeout', '25', '--no-progress', '-f', 'bestaudio/best', '-o', $sourceTemplate, '--', $job.url)
+        $null = Invoke-Native $downloader @('--ignore-config', '--no-playlist', '--playlist-items', '1',
+            '--socket-timeout', '25', '--http-chunk-size', '1M', '--no-progress',
+            '-f', 'bestaudio/best', '-o', $sourceTemplate, '--', $job.url)
         $source = @(Get-ChildItem -LiteralPath $JobFolder -Filter 'source.*' -File)
         if ($source.Count -ne 1) { throw '未能获取单个可用的音频文件。' }
 
