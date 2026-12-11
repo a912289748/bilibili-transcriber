@@ -179,7 +179,7 @@ try {
     $model = $models[$modelId]
     $modelPath = Join-Path $runtime $model.File
     if (!(Test-Path -LiteralPath $modelPath)) { Set-Status "首次使用，正在下载 $modelId 模型…" }
-    Get-Download "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$($model.File)" $modelPath $model.Hash
+    Get-Download "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$($model.File)?download=true" $modelPath $model.Hash
     Set-Status "正在使用本机显卡和 $modelId 模型识别语音…"
     $result = Join-Path $JobFolder 'transcript'
     $language = if ($TestAudio) { 'en' } else { $job.language }
